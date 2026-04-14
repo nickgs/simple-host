@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import PixelWave from "./PixelWave";
 
 interface FileEntry {
   key: string;
@@ -108,6 +109,7 @@ export default function Home() {
   }
 
   return (
+    <>
     <main className="max-w-5xl mx-auto px-4 py-8 flex-1 w-full">
       <h1 className="text-3xl font-bold mb-2">Simple Host</h1>
       <p className="text-foreground/60 mb-8">
@@ -275,5 +277,7 @@ export default function Home() {
         </p>
       )}
     </main>
+    <PixelWave />
+    </>
   );
 }
