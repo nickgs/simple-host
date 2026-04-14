@@ -1,65 +1,279 @@
-import Image from "next/image";
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+
+interface FileEntry {
+  key: string;
+  size: number;
+  lastModified: string;
+  url: string;
+}
+
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function isVideo(key: string) {
+  return /\.(mp4|webm|mov|avi|mkv)$/i.test(key);
+}
+
+function isImage(key: string) {
+  return /\.(jpg|jpeg|png|gif|webp|svg|bmp|ico)$/i.test(key);
+}
 
 export default function Home() {
+  const [files, setFiles] = useState<FileEntry[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchFiles = useCallback(async () => {
+    try {
+      const res = await fetch("/api/files");
+      const data = await res.json();
+      setFiles(data.files);
+    } catch {
+      setError("Failed to load files");
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchFiles();
+  }, [fetchFiles]);
+
+  async function uploadFile(file: File) {
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fileName: file.name, contentType: file.type }),
+    });
+    const { uploadUrl } = await res.json();
+
+    await fetch(uploadUrl, {
+      method: "PUT",
+      body: file,
+      headers: { "Content-Type": file.type },
+    });
+  }
+
+  async function handleFiles(fileList: FileList | File[]) {
+    const validFiles = Array.from(fileList).filter(
+      (f) => f.type.startsWith("image/") || f.type.startsWith("video/")
+    );
+
+    if (validFiles.length === 0) {
+      setError("Only image and video files are supported");
+      return;
+    }
+
+    setUploading(true);
+    setError(null);
+
+    try {
+      await Promise.all(validFiles.map(uploadFile));
+      await fetchFiles();
+    } catch {
+      setError("Upload failed. Please try again.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    setDragOver(false);
+    handleFiles(e.dataTransfer.files);
+  }
+
+  async function handleDelete(key: string) {
+    try {
+      await fetch("/api/files", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key }),
+      });
+      await fetchFiles();
+    } catch {
+      setError("Failed to delete file");
+    }
+  }
+
+  function copyUrl(url: string, key: string) {
+    navigator.clipboard.writeText(url);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2000);
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <main className="max-w-5xl mx-auto px-4 py-8 flex-1 w-full">
+      <h1 className="text-3xl font-bold mb-2">Simple Host</h1>
+      <p className="text-foreground/60 mb-8">
+        Drop images & videos here to host them. Copy the URL to use in your
+        projects.
+      </p>
+
+      {/* Drop zone */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragOver(true);
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={handleDrop}
+        onClick={() => document.getElementById("file-input")?.click()}
+        className={`
+          border-2 border-dashed rounded-xl p-12 text-center cursor-pointer
+          transition-colors duration-200 mb-8
+          ${
+            dragOver
+              ? "border-blue-500 bg-blue-500/10"
+              : "border-foreground/20 hover:border-foreground/40"
+          }
+        `}
+      >
+        <input
+          id="file-input"
+          type="file"
+          multiple
+          accept="image/*,video/*"
+          className="hidden"
+          onChange={(e) => e.target.files && handleFiles(e.target.files)}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+        {uploading ? (
+          <div className="flex flex-col items-center gap-2">
+            <svg
+              className="animate-spin h-8 w-8 text-blue-500"
+              viewBox="0 0 24 24"
+              fill="none"
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+              <circle
+                className="opacity-25"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                strokeWidth="4"
+              />
+              <path
+                className="opacity-75"
+                fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+              />
+            </svg>
+            <p className="text-foreground/60">Uploading...</p>
+          </div>
+        ) : (
+          <div>
+            <p className="text-lg font-medium mb-1">
+              Drag & drop files here
+            </p>
+            <p className="text-sm text-foreground/50">
+              or click to browse — images and videos only
+            </p>
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <div className="bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 rounded-lg px-4 py-3 mb-6">
+          {error}
+        </div>
+      )}
+
+      {/* File list */}
+      {files.length > 0 && (
+        <div className="space-y-3">
+          <h2 className="text-lg font-semibold mb-4">
+            Uploaded Files ({files.length})
+          </h2>
+          {files.map((file) => (
+            <div
+              key={file.key}
+              className="flex items-center gap-4 border border-foreground/10 rounded-lg p-3 group hover:border-foreground/20 transition-colors"
             >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+              {/* Thumbnail */}
+              <div className="w-16 h-16 rounded-md overflow-hidden bg-foreground/5 flex-shrink-0 flex items-center justify-center">
+                {isImage(file.key) ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={file.url}
+                    alt={file.key}
+                    className="w-full h-full object-cover"
+                  />
+                ) : isVideo(file.key) ? (
+                  <svg
+                    className="w-8 h-8 text-foreground/30"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={1.5}
+                      d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z"
+                    />
+                  </svg>
+                ) : (
+                  <svg
+                    className="w-8 h-8 text-foreground/30"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={1.5}
+                      d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"
+                    />
+                  </svg>
+                )}
+              </div>
+
+              {/* File info */}
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium truncate">{file.key}</p>
+                <p className="text-xs text-foreground/50">
+                  {formatSize(file.size)}
+                </p>
+              </div>
+
+              {/* Actions */}
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <button
+                  onClick={() => copyUrl(file.url, file.key)}
+                  className={`
+                    px-3 py-1.5 rounded-md text-sm font-medium transition-colors cursor-pointer
+                    ${
+                      copiedKey === file.key
+                        ? "bg-green-500/20 text-green-600 dark:text-green-400"
+                        : "bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
+                    }
+                  `}
+                >
+                  {copiedKey === file.key ? "Copied!" : "Copy URL"}
+                </button>
+                <button
+                  onClick={() => handleDelete(file.key)}
+                  className="px-3 py-1.5 rounded-md text-sm font-medium bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      )}
+
+      {files.length === 0 && !uploading && (
+        <p className="text-center text-foreground/40 py-12">
+          No files uploaded yet. Drop some files above to get started.
+        </p>
+      )}
+    </main>
   );
 }
