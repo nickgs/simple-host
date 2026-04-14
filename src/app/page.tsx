@@ -45,18 +45,33 @@ export default function Home() {
     fetchFiles();
   }, [fetchFiles]);
 
+  const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
+
   async function uploadFile(file: File) {
+    if (file.size > MAX_FILE_SIZE) {
+      throw new Error(`${file.name} is too large (max 50MB)`);
+    }
+
     const res = await fetch("/api/upload", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fileName: file.name, contentType: file.type }),
+      body: JSON.stringify({ fileName: file.name, contentType: file.type, fileSize: file.size }),
     });
+
+    if (!res.ok) {
+      const data = await res.json();
+      throw new Error(data.error || "Upload failed");
+    }
+
     const { uploadUrl } = await res.json();
 
     await fetch(uploadUrl, {
       method: "PUT",
       body: file,
-      headers: { "Content-Type": file.type },
+      headers: {
+        "Content-Type": file.type,
+        "Content-Length": file.size.toString(),
+      },
     });
   }
 
