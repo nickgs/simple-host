@@ -24,6 +24,17 @@ function isImage(key: string) {
   return /\.(jpg|jpeg|png|gif|webp|svg|bmp|ico)$/i.test(key);
 }
 
+function isModel(key: string) {
+  return /\.(gltf|glb|vrm)$/i.test(key);
+}
+
+function getModelContentType(name: string) {
+  if (/\.gltf$/i.test(name)) return "model/gltf+json";
+  if (/\.glb$/i.test(name)) return "model/gltf-binary";
+  if (/\.vrm$/i.test(name)) return "model/gltf-binary";
+  return "application/octet-stream";
+}
+
 export default function Home() {
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -52,10 +63,12 @@ export default function Home() {
       throw new Error(`${file.name} is too large (max 50MB)`);
     }
 
+    const contentType = file.type || (isModel(file.name) ? getModelContentType(file.name) : "application/octet-stream");
+
     const res = await fetch("/api/upload", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fileName: file.name, contentType: file.type, fileSize: file.size }),
+      body: JSON.stringify({ fileName: file.name, contentType, fileSize: file.size }),
     });
 
     if (!res.ok) {
@@ -69,7 +82,7 @@ export default function Home() {
       method: "PUT",
       body: file,
       headers: {
-        "Content-Type": file.type,
+        "Content-Type": contentType,
         "Content-Length": file.size.toString(),
       },
     });
@@ -77,11 +90,11 @@ export default function Home() {
 
   async function handleFiles(fileList: FileList | File[]) {
     const validFiles = Array.from(fileList).filter(
-      (f) => f.type.startsWith("image/") || f.type.startsWith("video/")
+      (f) => f.type.startsWith("image/") || f.type.startsWith("video/") || isModel(f.name)
     );
 
     if (validFiles.length === 0) {
-      setError("Only image and video files are supported");
+      setError("Only image, video, and 3D model (.gltf, .glb, .vrm) files are supported");
       return;
     }
 
@@ -128,8 +141,8 @@ export default function Home() {
     <main className="max-w-5xl mx-auto px-4 py-8 flex-1 w-full">
       <h1 className="text-3xl font-bold mb-2">Simple Host</h1>
       <p className="text-foreground/60 mb-8">
-        Drop images & videos here to host them. Copy the URL to use in your
-        projects.
+        Drop images, videos & 3D models (.gltf, .glb, .vrm) here to host them.
+        Copy the URL to use in your projects.
       </p>
 
       {/* Drop zone */}
@@ -155,7 +168,7 @@ export default function Home() {
           id="file-input"
           type="file"
           multiple
-          accept="image/*,video/*"
+          accept="image/*,video/*,.gltf,.glb,.vrm"
           className="hidden"
           onChange={(e) => e.target.files && handleFiles(e.target.files)}
         />
@@ -188,7 +201,7 @@ export default function Home() {
               Drag & drop files here
             </p>
             <p className="text-sm text-foreground/50">
-              or click to browse — images and videos only
+              or click to browse — images, videos & 3D models
             </p>
           </div>
         )}
@@ -232,6 +245,20 @@ export default function Home() {
                       strokeLinejoin="round"
                       strokeWidth={1.5}
                       d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z"
+                    />
+                  </svg>
+                ) : isModel(file.key) ? (
+                  <svg
+                    className="w-8 h-8 text-foreground/30"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={1.5}
+                      d="M21 7.5 12 2.25 3 7.5m18 0v9L12 21.75 3 16.5v-9m18 0L12 12.75M3 7.5 12 12.75m0 0v9"
                     />
                   </svg>
                 ) : (
